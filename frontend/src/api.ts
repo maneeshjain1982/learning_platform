@@ -514,3 +514,94 @@ export const api = {
   submitAttempt: (qid: number, answer: string) => post<Attempt & { question: IQuestion }>(`/api/interview-questions/${qid}/attempts`, { answer }),
   attempts: (id: number) => get<Attempt[]>(`/api/interviews/${id}/attempts`),
 };
+
+// ---------------------------------------------------------------- voice testing (admin)
+export type VTMode = "asr" | "nlu" | "e2e";
+export type VTLayer = "golden" | "group" | "challenge" | "regression" | "blind";
+export type CI = [number, number] | null;
+export interface VTSet {
+  id: number; name: string; version: number; family: string; layer: VTLayer; language: string; description: string;
+  source: string; licence: string; is_sample: boolean; items: number; with_audio: number; with_intent: number;
+  runs: number; locked: boolean; label: string; created_at: string;
+}
+export interface VTSlot { name: string; value: string; norm?: string }
+export interface VTItem { id: number; key: string; audio: string; has_audio: boolean; text: string; intent: string; slots: VTSlot[]; meta: Record<string, unknown> }
+export interface VTSetDetail extends VTSet {
+  coverage: { fields: Record<string, { value: string; n: number }[]>; missing: Record<string, string[]>; speakers: number; low_data: number };
+  grid: { rows: string; cols: string; row_values: string[]; col_values: string[]; cells: number[][] };
+  versions: { id: number; version: number }[];
+}
+export interface VTCheck { passed: boolean | null; rows: { label: string; value: number; limit: number; ok: boolean }[] }
+export interface VTPrimary { label: string; value: number | null; ci: CI; lower_is_better: boolean }
+export interface VTWorst { field: string; value: string; score: number; gap: number; n: number }
+export interface VTRunBrief {
+  id: number; mode: VTMode; model_name: string; model_version: string; variant: string; notes: string;
+  set_id: number | null; set_label: string; normaliser: string; attribution_run_id: number | null; created_at: string;
+  n: number; failed: number; missing: number; primary: VTPrimary | null; worst: VTWorst | null; check: VTCheck;
+}
+export interface VTGroupRow { value: string; n: number; speakers: number | null; score: number | null; ci: CI; delta: number | null; low_data: boolean }
+export interface VTRunDetail extends VTRunBrief {
+  metrics: Record<string, any>; groups: Record<string, VTGroupRow[]>; unknown: number; skipped: number; low_data: number;
+}
+export interface VTResult {
+  key: string; passed: boolean; bucket: string; output: Record<string, any>; score: Record<string, any>; item: VTItem | null;
+}
+export interface VTCompare {
+  mode: VTMode; a: VTRunBrief; b: VTRunBrief; common: number; same_set: boolean;
+  test: { n: number; diff: number | null; ci: CI; p: number | null; significant: boolean }; better: "a" | "b" | null;
+  metrics_a: Record<string, any>; metrics_b: Record<string, any>;
+  groups: Record<string, { value: string; n: number; a: number | null; b: number | null; delta: number | null; low_data: boolean }[]>;
+  fixed: { key: string; text: string; a: any; b: any }[]; broke: { key: string; text: string; a: any; b: any }[];
+}
+export interface VTModeDash {
+  latest: VTRunBrief | null; runs: number;
+  trend: { id: number; at: string; model: string; version: string; set: string; value: number | null }[];
+  failures: { key: string; ref: string; intent: string; output: any; bucket: string }[];
+  buckets: Record<string, number> | null;
+}
+export type VTThresholds = Record<VTMode, Record<string, number>>;
+export interface VTDashboard { sets: number; items: number; runs: number; has_sample: boolean; modes: Record<VTMode, VTModeDash>; thresholds: VTThresholds }
+export interface VTGuide {
+  modes: { id: VTMode; title: string; input: string; output: string; metrics: [string, string][] }[];
+  metadata: { field: string; label: string; values: string[]; why: string }[];
+  layers: { name: string; purpose: string; size: string }[];
+  rules: string[];
+  dialects: { name: string; region: string; markers: string }[];
+  datasets: { name: string; use: string; url: string; paper: string; licence: string; why: string }[];
+  gaps: string[];
+  building: { title: string; how: string }[];
+  normaliser: { version: string; steps: [string, string][]; limits: string };
+  challenges: { group: string; items: { title: string; detail: string; fix: string }[] }[];
+  checklists: { title: string; items: string[] }[];
+  formats: Record<string, string>;
+}
+export interface VTRunIn { set_id: number; mode: VTMode; model_name: string; model_version: string; variant: string; notes: string; outputs: string; attribution_run_id: number | null }
+
+export const vt = {
+  guide: () => get<VTGuide>("/api/vt/guide"),
+  dashboard: () => get<VTDashboard>("/api/vt/dashboard"),
+  thresholds: () => get<VTThresholds>("/api/vt/thresholds"),
+  saveThresholds: (b: VTThresholds) => req<VTThresholds>("PUT", "/api/vt/thresholds", b),
+  sample: () => post<VTSet>("/api/vt/sample"),
+  sets: () => get<VTSet[]>("/api/vt/sets"),
+  set: (id: number, rows = "dialect", cols = "age") => get<VTSetDetail>(`/api/vt/sets/${id}?rows=${rows}&cols=${cols}`),
+  setItems: (id: number, offset = 0, q = "") => get<{ total: number; items: VTItem[] }>(`/api/vt/sets/${id}/items?offset=${offset}&q=${encodeURIComponent(q)}`),
+  createSet: (b: { name: string; layer: VTLayer; description: string; source: string; licence: string; data: string }) => post<VTSet>("/api/vt/sets", b),
+  updateSet: (id: number, b: Partial<Pick<VTSet, "name" | "layer" | "description" | "source" | "licence">>) => patch<VTSet>(`/api/vt/sets/${id}`, b),
+  addItems: (id: number, data: string) => post<VTSet & { added: number }>(`/api/vt/sets/${id}/items`, { data }),
+  deleteItem: (id: number) => del(`/api/vt/items/${id}`),
+  newVersion: (id: number) => post<VTSet>(`/api/vt/sets/${id}/version`),
+  deleteSet: (id: number) => del(`/api/vt/sets/${id}`),
+  uploadAudio: (id: number, filename: string, content_b64: string) => post<{ filename: string; matched: number }>(`/api/vt/sets/${id}/audio`, { filename, content_b64 }),
+  audioFolder: (id: number, path: string) => post<{ matched: number; items: number; found_files: number }>(`/api/vt/sets/${id}/audio-folder`, { path }),
+  template: (id: number, mode: VTMode, demo = false) => get<{ text: string }>(`/api/vt/sets/${id}/template?mode=${mode}&demo=${demo}`),
+  runs: (mode?: VTMode, setId?: number) => get<VTRunBrief[]>(`/api/vt/runs?${mode ? `mode=${mode}&` : ""}${setId ? `set_id=${setId}` : ""}`),
+  run: (id: number) => get<VTRunDetail>(`/api/vt/runs/${id}`),
+  createRun: (b: VTRunIn) => post<VTRunBrief>("/api/vt/runs", b),
+  deleteRun: (id: number) => del(`/api/vt/runs/${id}`),
+  results: (id: number, p: { status: string; field?: string; value?: string; bucket?: string; q?: string; offset?: number }) =>
+    get<{ total: number; results: VTResult[] }>(`/api/vt/runs/${id}/results?` + new URLSearchParams(
+      Object.entries(p).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString()),
+  compare: (a: number, b: number) => get<VTCompare>(`/api/vt/compare?a=${a}&b=${b}`),
+  audioUrl: (itemId: number) => `/api/vt/audio/${itemId}`,
+};

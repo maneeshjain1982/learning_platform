@@ -16,6 +16,8 @@ import Jobs, { JobSearch } from "./pages/Jobs";
 import { MyCV } from "./pages/CVProfile";
 import News from "./pages/News";
 import Settings from "./pages/Settings";
+import { VTCompare, VTDashboard, VTLayout, VTNewRun, VTRunReport, VTRuns, VTSetDetail, VTSets, VTSettings } from "./pages/VoiceTesting";
+import VTLearn from "./pages/VTLearn";
 
 const CAREER = [
   { to: "/career/cv", label: "My CV", hint: "Upload your CV to match jobs", icon: <Icon.doc size={16} /> },
@@ -108,6 +110,7 @@ function Nav() {
             )}
           </Menu>
           <NavLink to="/news" className={link}>Tech News</NavLink>
+          {me.is_admin && <NavLink to="/vt" className={link}>Voice Testing</NavLink>}
           {me.is_admin && (
             <Menu id="career" label="Career" active={pathname.startsWith("/career")} open={open === "career"} setOpen={setter("career")}>
               {CAREER.map((c) => (
@@ -236,6 +239,18 @@ function SignedInApp() {
             <Route path="faang" element={<FaangDefault />} />
             <Route path="faang/:company" element={<FaangDefault />} />
             <Route path="certs" element={<Career />} />
+          </Route>
+          <Route path="/vt" element={<VTLayout />}>
+            <Route index element={<VTDashboard />} />
+            <Route path="sets" element={<VTSets />} />
+            <Route path="sets/:id" element={<VTSetDetail />} />
+            <Route path="run/new" element={<VTNewRun />} />
+            <Route path="runs" element={<VTRuns />} />
+            <Route path="runs/:id" element={<VTRunReport />} />
+            <Route path="compare" element={<VTCompare />} />
+            <Route path="settings" element={<VTSettings />} />
+            <Route path="learn" element={<Navigate to="/vt/learn/overview" replace />} />
+            <Route path="learn/:part" element={<VTLearn />} />
           </Route>
           {/* Links from the old design */}
           <Route path="/jobs" element={<Navigate to="/career/jobs" replace />} />

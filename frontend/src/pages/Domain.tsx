@@ -170,6 +170,14 @@ function DomainOverview({ d }: { d: DomainDetail }) {
         <div className="card p-5"><Thinking label="Designing the outline, then writing each topic with its links. This takes several minutes; topics appear as they are ready." /></div>
       )}
       {d.status === "failed" && <ErrorBox error={new Error(d.error ?? "Building the domain failed.")} />}
+      {d.slug === "voice-ai" && me.is_admin && (
+        <Link to="/vt" className="card p-4 flex items-center gap-3 hover:border-accent">
+          <span className="w-9 h-9 rounded-lg bg-accent-soft text-accent grid place-items-center shrink-0"><Icon.mic size={18} /></span>
+          <span className="flex-1"><span className="font-semibold block">Voice Testing</span>
+            <span className="text-sm text-muted">Test Hindi ASR, NLU and end to end by dialect and demographic group, and learn how to build the test data.</span></span>
+          <Icon.chevron size={16} className="text-muted" />
+        </Link>
+      )}
 
       {d.section_list.length === 0 && d.status !== "building" ? (
         <div className="card p-8 flex flex-col items-start gap-3">

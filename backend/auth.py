@@ -2,7 +2,7 @@
 
 Every /api request (except /api/auth/*) needs a session cookie. The signed-in user's id is kept in a context
 variable, so request handlers and the background tasks they start read it with `uid()`.
-Admin-only areas (Career, hot jobs, Upskill Prep) answer 403 for other accounts.
+Admin-only areas (Career, hot jobs, Upskill Prep, Voice Testing) answer 403 for other accounts.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ SESSION_DAYS = 30
 ADMIN_ID, USER_ID = 1, 2
 # (id, username, default password, role, display name)
 ACCOUNTS = [(ADMIN_ID, "admin", "admin", "admin", "Admin"), (USER_ID, "user", "user", "user", "User")]
-ADMIN_PREFIXES = ("/api/career", "/api/interviews", "/api/interview-")
+ADMIN_PREFIXES = ("/api/career", "/api/interviews", "/api/interview-", "/api/vt/")
 
 _current: ContextVar[int] = ContextVar("current_user_id", default=ADMIN_ID)
 

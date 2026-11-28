@@ -438,3 +438,75 @@ class TopicSource(Base):
     summary_status: Mapped[str] = mapped_column(String(20), default="none")  # none | writing | ready | failed
 
     topic: Mapped[Topic] = relationship(back_populates="sources")
+
+
+# ---------------------------------------------------------------- voice testing (per account)
+# Test set > items; a run scores one model's outputs on one set version (ASR, NLU or end to end).
+
+class VTTestSet(Base):
+    __tablename__ = "vt_test_sets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), default=1)
+    name: Mapped[str] = mapped_column(String(200))
+    version: Mapped[int] = mapped_column(default=1)
+    family: Mapped[str] = mapped_column(String(64), default="")       # versions of one set share a family id
+    layer: Mapped[str] = mapped_column(String(20), default="golden")  # golden | group | challenge | regression | blind
+    language: Mapped[str] = mapped_column(String(10), default="hi")
+    description: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(300), default="")      # where the data came from
+    licence: Mapped[str] = mapped_column(String(120), default="")
+    is_sample: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    items: Mapped[list["VTItem"]] = relationship(back_populates="test_set", order_by="VTItem.idx",
+                                                 cascade="all, delete-orphan")
+
+
+class VTItem(Base):
+    __tablename__ = "vt_items"
+    __table_args__ = (UniqueConstraint("set_id", "key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    set_id: Mapped[int] = mapped_column(ForeignKey("vt_test_sets.id", ondelete="CASCADE"), index=True)
+    idx: Mapped[int] = mapped_column(default=0)
+    key: Mapped[str] = mapped_column(String(200))                     # the id used in model output files
+    audio: Mapped[str] = mapped_column(String(300), default="")       # file name given in the manifest
+    audio_file: Mapped[str] = mapped_column(String(120), default="")  # stored file (content hash + ext)
+    text: Mapped[str] = mapped_column(Text, default="")               # reference transcript
+    intent: Mapped[str] = mapped_column(String(120), default="")
+    slots: Mapped[list[dict]] = mapped_column(JSON, default=list)     # [{name, value, norm?}]
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # dialect, l1, state, age, gender, ... tags
+
+    test_set: Mapped[VTTestSet] = relationship(back_populates="items")
+
+
+class VTRun(Base):
+    __tablename__ = "vt_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), default=1)
+    set_id: Mapped[Optional[int]] = mapped_column(ForeignKey("vt_test_sets.id", ondelete="SET NULL"))
+    set_label: Mapped[str] = mapped_column(String(240), default="")   # kept if the set is deleted
+    mode: Mapped[str] = mapped_column(String(10))                     # asr | nlu | e2e
+    model_name: Mapped[str] = mapped_column(String(160))
+    model_version: Mapped[str] = mapped_column(String(80), default="")
+    variant: Mapped[str] = mapped_column(String(40), default="")      # NLU input: clean | romanised | asr-output
+    notes: Mapped[str] = mapped_column(Text, default="")
+    normaliser: Mapped[str] = mapped_column(String(40), default="")
+    attribution_run_id: Mapped[Optional[int]] = mapped_column()
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+    results: Mapped[list["VTResult"]] = relationship(back_populates="run", cascade="all, delete-orphan")
+
+
+class VTResult(Base):
+    __tablename__ = "vt_results"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("vt_runs.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[Optional[int]] = mapped_column(ForeignKey("vt_items.id", ondelete="SET NULL"))
+    key: Mapped[str] = mapped_column(String(200))
+    output: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    score: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    passed: Mapped[bool] = mapped_column(default=False)
+    bucket: Mapped[str] = mapped_column(String(30), default="")      # e2e failure cause
+
+    run: Mapped[VTRun] = relationship(back_populates="results")
