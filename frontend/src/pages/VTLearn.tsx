@@ -151,7 +151,7 @@ function Part({ g, part }: { g: VTGuide; part: string }) {
           </Card>
         ))}
         <Card>
-          <p className="text-sm">Try it: the <Link to="/vt" className="text-accent font-semibold">dashboard</Link> has a sample set with demo outputs for all three modes.</p>
+          <p className="text-sm">Try it: the <Link to="/vt/simulate" className="text-accent font-semibold">end-to-end simulation</Link> follows one command through every stage, and the <Link to="/vt" className="text-accent font-semibold">dashboard</Link> has a sample set with demo outputs for all three modes.</p>
         </Card>
       </>
     );

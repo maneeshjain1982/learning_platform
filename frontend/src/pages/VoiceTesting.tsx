@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { vt, type VTLayer, type VTMode, type VTResult, type VTRunBrief, type VTThresholds } from "../api";
+import { ApiError, vt, type VTLayer, type VTMode, type VTResult, type VTRunBrief, type VTThresholds } from "../api";
 import { useMe } from "../components/Auth";
 import { Dialog } from "../components/EditItem";
 import { Crumbs, Detail, SideHeading, SideLink, TwoPane } from "../components/Layout";
@@ -57,6 +57,7 @@ export function VTLayout() {
       <SideLink to="/vt/run/new" icon={<Icon.play size={16} />}>New run</SideLink>
       <SideLink to="/vt/runs" icon={<Icon.doc size={16} />}>Runs</SideLink>
       <SideLink to="/vt/compare" icon={<Icon.refresh size={16} />}>Compare</SideLink>
+      <SideLink to="/vt/simulate" icon={<Icon.sparkle size={16} />}>End-to-end simulation</SideLink>
       <SideLink to="/vt/settings" icon={<Icon.check size={16} />}>Release check</SideLink>
       <SideHeading>Learn</SideHeading>
       {LEARN_PARTS.map((p) => (
@@ -64,7 +65,24 @@ export function VTLayout() {
       ))}
     </div>
   );
-  return <TwoPane sideLabel="Voice Testing menu" side={side}><Outlet /></TwoPane>;
+  return <TwoPane sideLabel="Voice Testing menu" side={side}><ServerCheck><Outlet /></ServerCheck></TwoPane>;
+}
+
+/** run.bat used to leave an already-running (older) server in place; then every Voice Testing call is a 404. */
+function ServerCheck({ children }: { children: ReactNode }) {
+  const q = useQuery({ queryKey: ["vt-guide"], queryFn: vt.guide, staleTime: Infinity, retry: false });
+  if (q.error instanceof ApiError && q.error.status === 404) return (
+    <Detail>
+      <h1 className="h-display text-2xl">The server needs a restart</h1>
+      <p className="text-body">The Study Companion server that is running was started before Voice Testing was added, so it doesn't know these pages yet.</p>
+      <ol className="list-decimal pl-5 text-body flex flex-col gap-1">
+        <li>Close the black Study Companion window (or press Ctrl+C in it).</li>
+        <li>Start <code>run.bat</code> again. It now restarts an old server by itself.</li>
+        <li>Reload this page.</li>
+      </ol>
+    </Detail>
+  );
+  return <>{children}</>;
 }
 
 function Head({ crumbs, title, sub, actions }: { crumbs?: { label: string; to?: string }[]; title: string; sub?: ReactNode; actions?: ReactNode }) {
@@ -136,6 +154,7 @@ export function VTDashboard() {
           </div>
           <button type="button" className="btn-primary btn-sm" disabled={sample.isPending} onClick={() => sample.mutate()}>Try the sample</button>
           <Link to="/vt/sets?new=1" className="btn-outline btn-sm">Import a test set</Link>
+          <Link to="/vt/simulate" className="btn-outline btn-sm">See the simulation</Link>
           <Link to="/vt/learn" className="btn-outline btn-sm">Read the guide</Link>
           {sample.isError && <ErrorBox error={sample.error} />}
         </section>

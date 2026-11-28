@@ -6,10 +6,20 @@ setlocal
 cd /d "%~dp0"
 set PORT=8000
 
-REM --- stop if something is already using the port
+REM --- an older Study Companion server still running: stop it so the latest code starts
 netstat -ano | findstr /R /C:":%PORT% .*LISTENING" >nul
 if not errorlevel 1 (
-    echo Port %PORT% is already in use. Study Companion may already be running:
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -like '*uvicorn backend.main:app*' }; if ($p) { $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; exit 0 } else { exit 1 }"
+    if not errorlevel 1 (
+        echo Stopped the Study Companion server that was already running, so the latest code starts.
+        timeout /t 2 /nobreak >nul
+    )
+)
+
+REM --- stop if something else is using the port
+netstat -ano | findstr /R /C:":%PORT% .*LISTENING" >nul
+if not errorlevel 1 (
+    echo Port %PORT% is already in use by another program:
     echo   http://127.0.0.1:%PORT%
     start "" "http://127.0.0.1:%PORT%"
     pause

@@ -18,6 +18,7 @@ import News from "./pages/News";
 import Settings from "./pages/Settings";
 import { VTCompare, VTDashboard, VTLayout, VTNewRun, VTRunReport, VTRuns, VTSetDetail, VTSets, VTSettings } from "./pages/VoiceTesting";
 import VTLearn from "./pages/VTLearn";
+import VTSimulate from "./pages/VTSimulate";
 
 const CAREER = [
   { to: "/career/cv", label: "My CV", hint: "Upload your CV to match jobs", icon: <Icon.doc size={16} /> },
@@ -249,6 +250,7 @@ function SignedInApp() {
             <Route path="runs/:id" element={<VTRunReport />} />
             <Route path="compare" element={<VTCompare />} />
             <Route path="settings" element={<VTSettings />} />
+            <Route path="simulate" element={<VTSimulate />} />
             <Route path="learn" element={<Navigate to="/vt/learn/overview" replace />} />
             <Route path="learn/:part" element={<VTLearn />} />
           </Route>

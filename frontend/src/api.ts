@@ -605,3 +605,27 @@ export const vt = {
   compare: (a: number, b: number) => get<VTCompare>(`/api/vt/compare?a=${a}&b=${b}`),
   audioUrl: (itemId: number) => `/api/vt/audio/${itemId}`,
 };
+
+export interface VTConditions { environment?: string; device?: string; dialect?: string; l1?: string; age?: string; style?: string }
+export interface VTSimEvent { kind: "substitution" | "deletion" | "insertion" | "cut-off" | "style"; ref: string | null; hyp: string | null; why: string }
+export interface VTSimNLU { intent: string; slots: VTSlot[]; confidence: number; keywords: string[]; score: Record<string, any> | null }
+export interface VTSim {
+  conditions: VTConditions; seed: number;
+  asr: { text: string; events: VTSimEvent[]; error_rate: number; factors: Record<string, number>; score: Record<string, any>;
+    raw_ref: string; raw_hyp: string; norm_ref: string; norm_hyp: string };
+  nlu_gold: VTSimNLU; nlu_hyp: VTSimNLU;
+  latency: { asr: number; nlu: number; network: number; total: number };
+  success: boolean; bucket: string;
+}
+export interface VTSimOptions {
+  fields: Record<string, string[]>; factors: Record<string, Record<string, number>>;
+  examples: { key: string; text: string; intent: string; slots: VTSlot[]; conditions: VTConditions }[];
+}
+export interface VTSweep { field: string; rows: { value: string; n: number; wer: number | null; raw_wer: number | null; intent_acc: number | null; task_success: number | null; latency_p95: number | null; buckets: Record<string, number> }[] }
+
+export const vtSim = {
+  options: () => get<VTSimOptions>("/api/vt/simulate/options"),
+  run: (b: { text: string; intent: string; slots: VTSlot[]; conditions: VTConditions; seed: number }) => post<VTSim>("/api/vt/simulate", b),
+  sweep: (field: string, seed: number) => post<VTSweep>("/api/vt/simulate/sweep", { field, seed }),
+  toRuns: (seed: number, overrides: VTConditions) => post<{ nlu: number; asr: number; e2e: number }>("/api/vt/simulate/runs", { seed, overrides }),
+};

@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from .. import config, vt_guide, vt_metrics as M, vt_sample
+from .. import config, vt_guide, vt_metrics as M, vt_sample, vt_sim
 from ..db import get_db
 from ..models import User, VTItem, VTResult, VTRun, VTTestSet
 from .common import get_or_404, uid
@@ -748,3 +748,107 @@ def dashboard(db: Session = Depends(get_db)):
     n_items = db.scalar(select(func.count(VTItem.id)).where(VTItem.set_id.in_([s.id for s in sets]))) if sets else 0
     return {"sets": len(sets), "items": n_items or 0, "runs": len(runs), "has_sample": any(s.is_sample for s in sets),
             "modes": modes, "thresholds": th}
+
+
+# ---------------------------------------------------------------- end-to-end simulation (learning)
+
+class Conditions(BaseModel):
+    environment: str = ""
+    device: str = ""
+    dialect: str = ""
+    l1: str = ""
+    age: str = ""
+    style: str = ""
+
+
+class SimIn(BaseModel):
+    text: str = Field(max_length=500)
+    intent: str = ""
+    slots: list[dict] | dict | str = []
+    conditions: Conditions = Conditions()
+    seed: int = Field(default=1, ge=0, le=10**9)
+
+
+class SweepIn(BaseModel):
+    field: Literal["environment", "device", "dialect", "age", "style"] = "environment"
+    seed: int = Field(default=1, ge=0, le=10**9)
+
+
+class SimRunsIn(BaseModel):
+    seed: int = Field(default=1, ge=0, le=10**9)
+    overrides: Conditions = Conditions()
+
+
+SIM_FIELDS = ("environment", "device", "dialect", "l1", "age", "style")
+
+
+@router.get("/simulate/options")
+def sim_options():
+    meta = {m["field"]: m["values"] for m in vt_guide.METADATA}
+    return {"fields": {f: meta.get(f, []) for f in SIM_FIELDS},
+            "factors": {"environment": vt_sim.ENV, "device": vt_sim.DEVICE, "age": vt_sim.AGE, "style": vt_sim.STYLE},
+            "examples": [{"key": r["id"], "text": r["text"], "intent": r["intent"], "slots": M.slot_list(r["slots"]),
+                          "conditions": vt_sim.item_conditions(r, {})} for r in vt_sample.items() if r["text"]]}
+
+
+@router.post("/simulate")
+def simulate(body: SimIn):
+    return vt_sim.simulate(body.text.strip(), body.intent.strip(), body.slots,
+                           {k: v for k, v in body.conditions.model_dump().items() if v}, body.seed)
+
+
+def _batch(overrides: dict, seed: int) -> list[tuple[dict, dict]]:
+    rows = []
+    for rec in vt_sample.items():
+        c = vt_sim.item_conditions(rec, overrides)
+        rows.append((rec, vt_sim.simulate(rec["text"], rec["intent"], rec["slots"], {k: v for k, v in c.items() if v}, seed)))
+    return rows
+
+
+@router.post("/simulate/sweep")
+def sweep(body: SweepIn):
+    """The whole sample set, once per value of one condition (everything else from each item's own metadata)."""
+    values = next(m["values"] for m in vt_guide.METADATA if m["field"] == body.field)
+    out = []
+    for v in values:
+        res = _batch({body.field: v}, body.seed)
+        asr = [r["asr"]["score"] for _, r in res]
+        n = len(res)
+        buckets = Counter(r["bucket"] for _, r in res if r["bucket"])
+        out.append({"value": v, "n": n,
+                    "wer": M.ratio(sum(a["err"] for a in asr), sum(a["ref_n"] for a in asr)),
+                    "raw_wer": M.ratio(sum(a["raw_err"] for a in asr), sum(a["raw_n"] for a in asr)),
+                    "intent_acc": M.ratio(sum(1 for _, r in res if r["nlu_hyp"]["score"]["intent_ok"]), n),
+                    "task_success": M.ratio(sum(1 for _, r in res if r["success"]), n),
+                    "latency_p95": M.percentile([r["latency"]["total"] for _, r in res], 0.95),
+                    "buckets": dict(buckets)})
+    return {"field": body.field, "rows": out}
+
+
+@router.post("/simulate/runs")
+def simulate_runs(body: SimRunsIn, db: Session = Depends(get_db)):
+    """Turn a simulation of the sample set into real ASR, NLU and E2E runs, so the dashboard shows them."""
+    ts = db.get(VTTestSet, create_sample(db)["id"])
+    ov = {k: v for k, v in body.overrides.model_dump().items() if v}
+    res = _batch(ov, body.seed)
+    label = "simulated" + (" · " + ", ".join(f"{k}={v}" for k, v in ov.items()) if ov else "")
+    dump = lambda recs: "\n".join(json.dumps(x, ensure_ascii=False) for x in recs)  # noqa: E731
+    ids = {}
+    specs = [
+        ("nlu", "clean", [{"id": rec["id"], "intent": r["nlu_gold"]["intent"], "slots": r["nlu_gold"]["slots"],
+                           "confidence": r["nlu_gold"]["confidence"]} for rec, r in res]),
+        ("asr", "", [{"id": rec["id"], "text": r["asr"]["text"], "latency_ms": r["latency"]["asr"]} for rec, r in res]),
+        ("e2e", "", [{"id": rec["id"], "text": r["asr"]["text"], "intent": r["nlu_hyp"]["intent"], "slots": r["nlu_hyp"]["slots"],
+                      "latency_ms": r["latency"]["total"]} for rec, r in res]),
+    ]
+    for mode, variant, recs in specs:
+        run = VTRun(user_id=uid(), set_id=ts.id, set_label=f"{ts.name} · v{ts.version}", mode=mode,
+                    model_name="simulation", model_version=f"seed {body.seed}", variant=variant,
+                    notes=f"Toy ASR + keyword NLU from the simulation ({label}). Not a real model.",
+                    normaliser=M.NORMALISER_VERSION, attribution_run_id=ids.get("nlu") if mode == "e2e" else None)
+        db.add(run)
+        score_run(db, run, ts, parse_records(dump(recs)))
+        db.flush()
+        ids[mode] = run.id
+    db.commit()
+    return ids

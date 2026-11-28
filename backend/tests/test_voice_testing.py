@@ -161,3 +161,36 @@ def test_audio_upload_and_playback(client):
     assert client.post(f"/api/vt/sets/{s['id']}/audio", json={"filename": "x.exe", "content_b64": "AA=="}).json()["matched"] == 0
     client.delete(f"/api/vt/sets/{s['id']}")
     assert client.get(f"/api/vt/audio/{item['id']}").status_code == 404
+
+
+# ---------------------------------------------------------------- simulation
+
+def test_simulation_is_deterministic_and_conditions_matter():
+    from backend import vt_sample, vt_sim
+    items = vt_sample.items()
+    assert all(vt_sim.toy_nlu(x["text"], x["slots"])["intent"] == x["intent"] for x in items)  # toy NLU knows the sample
+    quiet = {"environment": "quiet", "device": "flagship", "dialect": "standard", "age": "31-45"}
+    loud = {"environment": "crowd-loudspeaker", "device": "phone-8khz", "dialect": "bhojpuri", "age": "60+"}
+    assert vt_sim.factors(loud)["noise"] > 0 and "noise" not in vt_sim.factors(quiet)
+    a = vt_sim.simulate(items[0]["text"], items[0]["intent"], items[0]["slots"], loud, seed=5)
+    assert a == vt_sim.simulate(items[0]["text"], items[0]["intent"], items[0]["slots"], loud, seed=5)
+    err = lambda c: sum(vt_sim.simulate(x["text"], x["intent"], x["slots"], c, s)["asr"]["score"]["err"]  # noqa: E731
+                        for x in items for s in range(3))
+    assert err(loud) > 2 * err(quiet)
+    assert "2" not in vt_sim.simulate("कर दो", "", [], quiet, 1)["asr"]["text"].split()  # दो (give) stays a word
+
+
+def test_simulation_api_sweep_and_runs(client):
+    opts = client.get("/api/vt/simulate/options").json()
+    ex = opts["examples"][0]
+    r = client.post("/api/vt/simulate", json={"text": ex["text"], "intent": ex["intent"], "slots": ex["slots"],
+                                               "conditions": {"environment": "market"}, "seed": 2}).json()
+    assert {"asr", "nlu_gold", "nlu_hyp", "latency", "success", "bucket"} <= set(r)
+    assert r["latency"]["total"] == r["latency"]["asr"] + r["latency"]["nlu"] + r["latency"]["network"]
+    sw = client.post("/api/vt/simulate/sweep", json={"field": "environment", "seed": 1}).json()
+    rows = {x["value"]: x for x in sw["rows"]}
+    assert rows["crowd-loudspeaker"]["wer"] > rows["quiet"]["wer"]
+    ids = client.post("/api/vt/simulate/runs", json={"seed": 1, "overrides": {"environment": "market"}}).json()
+    e2e = client.get(f"/api/vt/runs/{ids['e2e']}").json()
+    assert e2e["attribution_run_id"] == ids["nlu"] and e2e["model_name"] == "simulation"
+    assert client.get(f"/api/vt/runs/{ids['nlu']}").json()["primary"]["value"] == 1.0
